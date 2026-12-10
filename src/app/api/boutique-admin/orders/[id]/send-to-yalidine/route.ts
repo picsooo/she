@@ -6,6 +6,7 @@ import { WILAYAS, COMMUNES } from '@/lib/algeria-geo'
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { requireAuth, unauthorizedResponse } from '@/lib/boutique-admin-auth'
+import { matchYalidineCommune, closestCommunes } from '@/lib/yalidine-commune'
 
 export async function POST(
   req: NextRequest,
@@ -62,77 +63,11 @@ export async function POST(
           0
         )
 
-    // Trouver le nom de commune EXACT attendu par Yalidine
-    // Les noms FR locaux peuvent différer : accents, tirets, préfixes ("Mohamed", "Sidi"...)
-    // Algorithme en 7 passes de plus en plus tolérantes
-    const normalizeCommune = (s: string) =>
-      s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[-_']/g, ' ').trim()
-
-    // Normalisation agressive : retire articles, préfixes courants, espaces multiples
-    const deepNormalize = (s: string) =>
-      normalizeCommune(s)
-        .replace(/\b(el|les?|la|des?|du|ben|beni|bou|sidi|ain|oued|bir|ksar|bordj|djebel|mohamed|med)\b/g, '')
-        .replace(/\s+/g, ' ')
-        .trim()
-
-    // Extrait les mots significatifs (≥3 caractères) pour un matching par tokens
-    const getTokens = (s: string) =>
-      normalizeCommune(s).split(/\s+/).filter(w => w.length >= 3)
-
-    function findYalidineCommune(perCommune: Record<string, { commune_name: string }>, ourNameFr: string): string | null {
-      const ourNorm = normalizeCommune(ourNameFr)
-      const entries = Object.values(perCommune)
-
-      // 1) Correspondance exacte (insensible casse)
-      const pass1 = entries.find(c => c.commune_name.toLowerCase() === ourNameFr.toLowerCase())
-      if (pass1) return pass1.commune_name
-
-      // 2) Normalisé (sans accents/tirets)
-      const pass2 = entries.find(c => normalizeCommune(c.commune_name) === ourNorm)
-      if (pass2) return pass2.commune_name
-
-      // 3) Notre nom contient le nom Yalidine (Yalidine supprime parfois les préfixes)
-      const pass3 = entries.find(c => { const yn = normalizeCommune(c.commune_name); return yn.length >= 5 && ourNorm.includes(yn) })
-      if (pass3) return pass3.commune_name
-
-      // 4) Nom Yalidine contient notre nom
-      const pass4 = entries.find(c => { const yn = normalizeCommune(c.commune_name); return ourNorm.length >= 5 && yn.includes(ourNorm) })
-      if (pass4) return pass4.commune_name
-
-      // 5) Normalisation agressive (retire articles/préfixes courants)
-      const ourDeep = deepNormalize(ourNameFr)
-      if (ourDeep.length >= 3) {
-        const pass5 = entries.find(c => deepNormalize(c.commune_name) === ourDeep)
-        if (pass5) return pass5.commune_name
-      }
-
-      // 6) Matching par tokens : tous les mots significatifs de notre nom dans celui de Yalidine
-      const ourTokens = getTokens(ourNameFr)
-      if (ourTokens.length > 0) {
-        const pass6 = entries.find(c => {
-          const yn = normalizeCommune(c.commune_name)
-          return ourTokens.every(t => yn.includes(t))
-        })
-        if (pass6) return pass6.commune_name
-        // Ou inversement : tous les tokens de Yalidine dans notre nom
-        const pass6b = entries.find(c => {
-          const yTokens = getTokens(c.commune_name)
-          return yTokens.length > 0 && yTokens.every(t => ourNorm.includes(t))
-        })
-        if (pass6b) return pass6b.commune_name
-      }
-
-      // 7) Dernier recours : correspondance sans espaces (concaténation)
-      const ourCompact = ourNorm.replace(/\s/g, '')
-      if (ourCompact.length >= 5) {
-        const pass7 = entries.find(c => normalizeCommune(c.commune_name).replace(/\s/g, '') === ourCompact)
-        if (pass7) return pass7.commune_name
-      }
-
-      return null
-    }
-
+    // Le nom de commune EXACT attendu par Yalidine — la correspondance vit dans
+    // src/lib/yalidine-commune.ts (testée sur tout le référentiel Yalidine).
     let toCommuneNameFr = communeEntry.nameFr
+    // Noms acceptés par Yalidine pour cette wilaya — servent à guider l'admin en cas de refus
+    let communeCandidates: string[] = []
     try {
       const fromWilaya = WILAYAS.find(
         w => w.nameFr.toLowerCase() === (settings.yalidineFromWilayaName as string).toLowerCase()
@@ -157,8 +92,9 @@ export async function POST(
           if (fees?.per_commune) perCommune = fees.per_commune as Record<string, { commune_name: string }>
         }
         if (perCommune) {
-          const found = findYalidineCommune(perCommune, communeEntry.nameFr)
-          if (found) toCommuneNameFr = found
+          communeCandidates = Object.values(perCommune).map((c) => c.commune_name)
+          const found = matchYalidineCommune(communeCandidates, communeEntry.nameFr)
+          if (found) toCommuneNameFr = found.name
         }
       }
     } catch {
@@ -195,7 +131,16 @@ export async function POST(
         wilaya: wilayaEntry.nameFr,
         message: result.message,
       })
-      return NextResponse.json({ error: `Yalidine a refusé le colis : ${result.message}` }, { status: 422 })
+      // Refus sur la commune : on indique les noms que Yalidine accepte vraiment,
+      // sinon l'admin n'a aucun moyen de savoir quoi corriger.
+      const isCommuneError = /commune/i.test(result.message ?? '')
+      const suggestions = isCommuneError && communeCandidates.length > 0
+        ? ` — noms acceptés les plus proches de « ${communeEntry.nameFr} » : ${closestCommunes(communeCandidates, communeEntry.nameFr, 3).join(', ')}`
+        : ''
+      return NextResponse.json(
+        { error: `Yalidine a refusé le colis : ${result.message}${suggestions}` },
+        { status: 422 },
+      )
     }
 
     await payload.update({
