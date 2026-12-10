@@ -76,14 +76,42 @@ migration de la base sans que le site perde son offre en cours.
 - La base locale est un snapshot de juin : la colonne `users.active` y manque → impossible de
   se connecter dessus. Sans rapport avec les offres, mais ça bloque tout test d'auth en local.
 
-### À faire ensuite (production)
-1. Déployer : `git pull` → `npm install` → `npm run build`.
-2. **Lancer la migration** : `node scripts/migrate-pack-offers.js` → `pm2 reload boutique-she`.
-   Tant qu'elle n'est pas lancée, le site tourne avec l'ancienne offre seule (mode secours).
-3. Dans `/boutique-admin/offers` : vérifier que l'offre ensembles est bien là, puis
-   « + Ajouter une offre » → les 5 robes, 2 articles = 6 000 DA, titre `قطعتان بـ 6.000 دج`, activer.
-4. Tester un vrai parcours : 2 robes → panier → checkout → commande → vérifier le total,
-   puis envoyer la commande à Yalidine et contrôler le montant COD du colis.
+### Déploiement en production (2026-12-10, même session) — FAIT ✅
+
+Déployé depuis ce PC via la clé SSH `~/.ssh/claude_temp` (la clé par défaut `id_ed25519`
+n'est PAS autorisée sur le VPS — utiliser `-i ~/.ssh/claude_temp`).
+
+1. `git push` (commit `045ba0e`) → `git pull` sur le VPS → `npm install` → `npm run build` ✅
+2. `node scripts/migrate-pack-offers.js` : table `pack_offer_offers` créée, ancienne offre
+   reprise avec ses **15 produits** ✅ (sauvegardes : `boutique-she.db.avant-multi-offres-*`)
+3. `pm2 reload boutique-she` ✅
+4. **2e offre créée directement en base** (le client n'avait pas la main) :
+   `قطعتان بـ 6.000 دج`, 2 articles = 6 000 DA, répétable, active, sur les produits
+   **192 à 196** = Robe coupe blazer SR69# (4 800) · Robe colle ecoliere N293 (5 500) ·
+   Robe à rayures Midi R907# (5 500) · Robe Amara AMF26103 (5 500) · Robe Céleste R909# (4 800).
+
+**Vérifié en ligne après déploiement :**
+- `/`, `/products`, `/cart`, `/checkout` → HTTP 200
+- `/api/globals/pack-offer` → 2 offres : 15 produits à 10 000, 5 produits à 6 000
+- badge `قطعتان بـ 6.000 دج` présent sur les 5 robes · `قطعتان بـ 10.000 دج` toujours sur les
+  ensembles · aucun badge sur un produit hors offre (jean)
+
+⚠️ Après un `pm2 reload`, la première réponse d'une page produit peut venir du cache et ne pas
+montrer le badge : recharger avec un paramètre `?v=…` pour vérifier pour de vrai.
+
+### Reste à faire
+
+1. **Tester un vrai parcours** : 2 robes → panier (total 6 000) → checkout → commande →
+   envoyer à Yalidine et contrôler le montant COD du colis.
+2. Montrer au client l'écran `/boutique-admin/offers` : il peut couper une offre d'un clic
+   (case « Active ») et en créer d'autres lui-même pour ses prochaines campagnes.
+3. **Yalidine « ouverture de colis »** : le client veut que les colis partent avec
+   « Ouverture autorisée » cochée. Bloqué : le nom du champ API n'est pas public (doc derrière
+   login, aucun SDK communautaire ne le connaît). Il faut soit la doc API côté client connecté,
+   soit lire un colis créé avec l'option via les identifiants API.
+   ⚠️ À dire au client : article 5 des CGT Yalidine (version août 2026) — s'il autorise
+   l'ouverture, Yalidine est dégagée de toute responsabilité (perte, manque, détérioration).
+   Et nos colis partent avec `do_insurance: false`, donc sans assurance non plus.
 
 ---
 
