@@ -99,6 +99,29 @@ n'est PAS autorisée sur le VPS — utiliser `-i ~/.ssh/claude_temp`).
 ⚠️ Après un `pm2 reload`, la première réponse d'une page produit peut venir du cache et ne pas
 montrer le badge : recharger avec un paramètre `?v=…` pour vérifier pour de vrai.
 
+### Mise en avant des offres (2026-12-10, même session) — EN LIGNE ✅
+
+Trois points de contact, tous alimentés par le global `pack-offer` (donc automatiques
+pour les prochaines campagnes, aucun code à retoucher) :
+
+| Quoi | Fichier | Comportement |
+|---|---|---|
+| Bandeau en haut de toutes les pages | `src/components/offers/PackOfferBar.tsx` | alterne entre les offres actives toutes les 5 s, fermable (mémorisé 24 h) |
+| Pop-up | `src/components/offers/PackOfferPopup.tsx` | s'ouvre 3 s après l'arrivée, 1 fois / 24 h, fermable (✕, clic extérieur, Échap) |
+| Section d'accueil sous le slider | `src/components/offers/PackOfferSection.tsx` | une section par offre active : titre, règle en pastille, mention stock, grille des articles |
+
+- Les trois affichent **`في حدود المخزون المتوفر`** (demande du client).
+- Textes fixes dans `src/lib/translations.ts` → `t.offer.*` (aucun arabe en dur).
+- Nouveau helper `getProductsByIds()` dans `payload-client.ts` : charge les articles d'une
+  offre **dans l'ordre choisi dans l'admin** (payload.find trie par id, pas par la liste).
+- Montés dans `src/app/(frontend)/layout.tsx` (bandeau + pop-up) et
+  `src/app/(frontend)/page.tsx` (sections).
+
+Déployé (commit `d654a76`) et vérifié en ligne : accueil HTTP 200, les deux titres d'offres
+présents, mention stock 4×, les **5 robes affichées** dans leur section.
+⚠️ L'accueil est en `revalidate = 3600` : après un changement d'offre dans l'admin, la section
+peut mettre jusqu'à 1 h à se mettre à jour (le bandeau et la pop-up, eux, sont immédiats).
+
 ### Reste à faire
 
 1. **Tester un vrai parcours** : 2 robes → panier (total 6 000) → checkout → commande →
