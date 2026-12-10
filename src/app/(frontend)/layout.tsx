@@ -9,6 +9,8 @@ import { TrafficSourceCapture } from '@/components/analytics/TrafficSourceCaptur
 import { getMarketingSettings, getChapeauGift, getPackOffers } from '@/lib/payload-client'
 import { FreeGiftInit } from '@/components/FreeGiftInit'
 import { PackOfferProvider } from '@/components/offers/PackOfferProvider'
+import { PackOfferBar } from '@/components/offers/PackOfferBar'
+import { PackOfferPopup } from '@/components/offers/PackOfferPopup'
 
 export const metadata: Metadata = {
   title: {
@@ -47,9 +49,13 @@ export default async function FrontendLayout({ children }: { children: React.Rea
   return (
     <PackOfferProvider offers={packOffers}>
     <div className="min-h-screen bg-white antialiased flex flex-col">
+      {/* Bandeau d'annonce de l'offre, au-dessus de l'en-tête */}
+      <PackOfferBar />
       <Header />
       <main className="flex-1">{children}</main>
       <Footer />
+      {/* Pop-up d'annonce de l'offre (une fois par jour) */}
+      <PackOfferPopup />
       {/* Drawer panier */}
       <CartDrawer />
       {/* Initialise le store cadeau (toutes les variations du chapeau) */}

@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { getActiveRootCategories, getProductsByCategory } from '@/lib/payload-client'
+import { getActiveRootCategories, getProductsByCategory, getPackOffers, getProductsByIds } from '@/lib/payload-client'
+import { PackOfferSection } from '@/components/offers/PackOfferSection'
+import { activePackOffers } from '@/lib/pack-offer'
 import { ProductCard } from '@/components/product/ProductCard'
 import { HeroSlider } from '@/components/layout/HeroSlider'
 import { t } from '@/lib/translations'
@@ -51,6 +53,14 @@ function isBurkini(cat: Category) {
 }
 
 export default async function HomePage() {
+  // Offres pack en cours + leurs articles : une section par offre active,
+  // alimentée par l'admin. Nouvelle campagne = nouvelle section, sans code.
+  const offers = activePackOffers(await getPackOffers().catch(() => []))
+    .filter((offer) => offer.titleAr)
+  const offerProducts = await Promise.all(
+    offers.map((offer) => getProductsByIds(offer.productIds, 10).catch(() => [] as Product[]))
+  )
+
   const categoriesResult = await getActiveRootCategories().catch(() => ({ docs: [] }))
   const allCategories = categoriesResult.docs as Category[]
 
@@ -83,6 +93,15 @@ export default async function HomePage() {
     <>
       {/* ── Slider hero plein écran ───────────────────────────────────── */}
       <HeroSlider />
+
+      {/* ── Offres pack en cours (2 pièces = prix fixe) ───────────────── */}
+      {offers.map((offer, i) => (
+        <PackOfferSection
+          key={offer.id ?? i}
+          offer={offer}
+          products={offerProducts[i] as Product[]}
+        />
+      ))}
 
       {/* ── Bannière promo Burkini + Chapeau gratuit ──────────────────── */}
       {burkiniCategory && (

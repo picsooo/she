@@ -146,6 +146,30 @@ export async function getProductsByCategory(categoryId: string, limit = 4) {
   })
 }
 
+// Charge les produits d'une offre pack à partir de leurs IDs.
+// Sert à la section « offre » de l'accueil : on affiche les articles concernés
+// dans l'ordre choisi par le client dans l'admin, pas dans l'ordre de la base.
+export async function getProductsByIds(ids: Array<string | number>, limit = 12) {
+  if (ids.length === 0) return []
+  const payload = await getPayloadClient()
+  const numIds = ids.map((id) => (Number.isNaN(Number(id)) ? id : Number(id)))
+
+  const result = await payload.find({
+    collection: 'products',
+    where: {
+      status: { equals: 'published' },
+      id: { in: numIds },
+    },
+    limit,
+    depth: 2,
+    overrideAccess: true,
+  })
+
+  // Remise dans l'ordre de l'offre (payload.find trie par id, pas par la liste)
+  const byId = new Map(result.docs.map((doc) => [String(doc.id), doc]))
+  return ids.map((id) => byId.get(String(id))).filter((doc): doc is NonNullable<typeof doc> => !!doc)
+}
+
 export async function getRelatedProducts(categoryIds: string[], excludeId: string, limit = 4) {
   const payload = await getPayloadClient()
   return payload.find({

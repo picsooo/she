@@ -23,6 +23,18 @@ export const t = {
     seeAll: 'عرض الكل',
   },
 
+  // ── Offres pack (bandeau, pop-up, section d'accueil) ──────────────
+  // Les titres des offres viennent de l'admin ; seuls les textes fixes sont ici.
+  offer: {
+    special: 'عرض خاص',
+    // Mention obligatoire demandée par le client : l'offre vaut tant qu'il y a du stock
+    stockLimit: 'في حدود المخزون المتوفر',
+    shopNow: 'تسوقي الآن',
+    close: 'إغلاق',
+    // Règle de l'offre : « 2 قطع = 6.000 دج »
+    rule: (quantity: number, price: string) => `${quantity} قطع = ${price}`,
+  },
+
   // ── Catalogue ─────────────────────────────────────────────────────
   catalog: {
     title: 'المتجر',
