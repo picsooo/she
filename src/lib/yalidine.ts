@@ -34,6 +34,9 @@ export interface YalidineParcel {
   stopdesk_id?: number        // Requis si is_stopdesk = true
   has_exchange: boolean       // Échange (retour produit)
   product_to_collect?: string // Requis si has_exchange = true
+  // Autorisation d'ouverture du colis par la cliente avant paiement.
+  // "accept" = ouverture autorisée · "reject" = refusée. Champ optionnel côté API.
+  opening_decision?: 'accept' | 'reject'
 }
 
 /** Résultat de création pour un colis — clé = order_id */
@@ -378,5 +381,13 @@ export function orderToYalidineParcel(order: {
     is_stopdesk:      isStopdesk,
     ...(isStopdesk && order.stopdeskId ? { stopdesk_id: order.stopdeskId } : {}),
     has_exchange:     false,
+    // Ouverture du colis autorisée avant paiement — demande du client (déc. 2026),
+    // pour éviter les refus de livraison de clientes qui veulent voir l'article.
+    // ⚠️ Contrepartie : article 5 des conditions Yalidine (version août 2026) — dès que
+    // l'expéditeur autorise l'ouverture, Yalidine est dégagée de toute responsabilité
+    // en cas de perte, de manque ou de détérioration. Et nos colis partent avec
+    // do_insurance: false, donc sans assurance non plus. Passer à 'reject' pour revenir
+    // en arrière, c'est la seule ligne à changer.
+    opening_decision: 'accept',
   }
 }

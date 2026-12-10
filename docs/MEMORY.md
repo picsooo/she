@@ -218,6 +218,23 @@ dans tout l'historique git. Le client le croyait présent (souvenir de l'ancien 
 - **Le lint est cassé** : `next lint` n'existe plus en Next 16 et il n'y a pas d'`eslint.config.js`.
   `npm run lint` échoue. Seul `npm run typecheck` et `npm run build` sont fiables.
 
+## 📦 Yalidine — ouverture du colis (ajouté le 2026-12-10)
+
+Le champ API s'appelle **`opening_decision`** (optionnel, string) : `accept` = ouverture
+autorisée, `reject` = refusée. Il n'apparaît **pas** dans la réponse de `GET /v1/parcels`,
+seulement en création — c'est pour ça qu'on ne le trouvait pas en lisant un colis existant.
+Aucun SDK communautaire ne le connaît ; la source est la doc officielle (compte client →
+Développement → Documentation de l'API → Parcels → Create the parcels).
+
+**Tous les colis créés par la boutique partent avec `opening_decision: 'accept'`**
+(`src/lib/yalidine.ts` → `orderToYalidineParcel`). Pour revenir en arrière : une seule ligne.
+
+⚠️ **Conséquence juridique** : article 5 des conditions générales de transport Yalidine
+(version août 2026) — « إذا سمح المرسل للمستلم بفتح الطرد قبل تأكيد الاستلام، فإن ياليدين
+تُعفى من أي مسؤولية في حالة الفقدان أو النقص أو التلف ». Autrement dit, dès qu'on autorise
+l'ouverture, Yalidine ne couvre plus rien. Et nos colis partent avec `do_insurance: false`,
+donc sans assurance. Le client a été prévenu.
+
 ## 💾 Sauvegardes (où sont les backups — retrouvé le 2026-10-04)
 
 | Quoi | Où | Détails |

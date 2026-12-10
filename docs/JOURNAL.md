@@ -128,13 +128,14 @@ peut mettre jusqu'à 1 h à se mettre à jour (le bandeau et la pop-up, eux, son
    envoyer à Yalidine et contrôler le montant COD du colis.
 2. Montrer au client l'écran `/boutique-admin/offers` : il peut couper une offre d'un clic
    (case « Active ») et en créer d'autres lui-même pour ses prochaines campagnes.
-3. **Yalidine « ouverture de colis »** : le client veut que les colis partent avec
-   « Ouverture autorisée » cochée. Bloqué : le nom du champ API n'est pas public (doc derrière
-   login, aucun SDK communautaire ne le connaît). Il faut soit la doc API côté client connecté,
-   soit lire un colis créé avec l'option via les identifiants API.
-   ⚠️ À dire au client : article 5 des CGT Yalidine (version août 2026) — s'il autorise
-   l'ouverture, Yalidine est dégagée de toute responsabilité (perte, manque, détérioration).
-   Et nos colis partent avec `do_insurance: false`, donc sans assurance non plus.
+3. **Yalidine « ouverture de colis »** — RÉSOLU ✅. Le champ est **`opening_decision`**
+   (`accept` / `reject`), optionnel, **visible uniquement dans la section « Create the parcels »
+   de la doc officielle** : il n'est pas renvoyé par `GET /v1/parcels`, d'où l'impasse initiale.
+   Trouvé via le compte Yalidine du client (Développement → Documentation de l'API).
+   Tous les colis de la boutique partent désormais avec `opening_decision: 'accept'`.
+   ⚠️ Rappelé au client : article 5 des CGT Yalidine (août 2026) — autoriser l'ouverture
+   dégage Yalidine de toute responsabilité, et nos colis partent sans assurance
+   (`do_insurance: false`).
 
 ---
 
