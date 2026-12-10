@@ -1,11 +1,12 @@
 'use client'
 
-import { usePackOfferConfig, } from './PackOfferProvider'
-import { isProductInPackOffer } from '@/lib/pack-offer'
+import { usePackOffers } from './PackOfferProvider'
+import { findPackOfferForProduct } from '@/lib/pack-offer'
 
 // Pastille « قطعتان بـ 10.000 دج » affichée sur les produits concernés
-// (carte catalogue et page produit). N'apparaît que si l'offre est active
-// ET que ce produit en fait partie.
+// (carte catalogue et page produit). N'apparaît que si une offre active
+// contient ce produit. Avec plusieurs offres en parallèle, on affiche celle
+// qui s'appliquera réellement à ce produit (la première qui le contient).
 export function PackOfferBadge({
   productId,
   size = 'sm',
@@ -13,9 +14,10 @@ export function PackOfferBadge({
   productId: string | number
   size?: 'sm' | 'md'
 }) {
-  const offer = usePackOfferConfig()
+  const offers = usePackOffers()
+  const offer = findPackOfferForProduct(productId, offers)
 
-  if (!isProductInPackOffer(productId, offer) || !offer?.titleAr) return null
+  if (!offer?.titleAr) return null
 
   return (
     <div

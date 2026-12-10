@@ -1,6 +1,6 @@
 # MEMORY.md — État du projet Boutique She's Fit & Beauty
 
-_Dernière mise à jour : 2026-11-05_
+_Dernière mise à jour : 2026-12-10_
 
 ## 🟢 État actuel : SITE + ADMIN 100% OPÉRATIONNELS EN LOCAL ✅
 
@@ -159,25 +159,47 @@ global `mon-global` → table `mon_global`, relation hasMany → table `mon_glob
 
 **Toujours sauvegarder la base avant** : `cp boutique-she.db boutique-she.db.avant-XXX`
 
-## 🎁 Offre pack « 2 articles = prix fixe » (ajoutée le 2026-11-05)
+## 🎁 Offres pack « N articles = prix fixe » — MULTI-OFFRES depuis le 2026-12-10
 
 Mécanique de prix au panier : N articles d'une sélection = un prix forfaitaire.
-Cas en cours : **2 ensembles = 10 000 DA** (au lieu de 2 × 5 800 = 11 600).
 Les prix unitaires des produits ne sont PAS modifiés — c'est le total qui change.
 
-- **Règle de calcul** : `src/lib/pack-offer.ts` → `computePackOffer()`.
-  Appelée par le panier (client) ET par `createOrder` (serveur). Le serveur recalcule
+**Depuis le 2026-12-10 PLUSIEURS offres tournent en parallèle** (avant : une seule) :
+- **2 ensembles = 10 000 DA** (offre de novembre, toujours en cours)
+- **2 robes = 6 000 DA** (demande du 2026-12-10, sur 5 robes à 4 800 / 5 500 DA)
+
+- **Règle de calcul** : `src/lib/pack-offer.ts`.
+  `computePackOffer()` = UNE offre · `computePackOffers()` = toutes les offres.
+  Appelées par le panier (client) ET par `createOrder` (serveur). Le serveur recalcule
   toujours à partir des prix en base : le navigateur ne peut pas fabriquer de remise.
-- **Configuration** : global Payload `pack-offer` (`src/globals/PackOffer.ts`),
-  piloté par le client dans **`/boutique-admin/offers`** (produits, quantité, prix du pack,
-  répétable ou non, interrupteur on/off, textes arabes).
+- **Un produit n'appartient qu'à UNE offre** : la première de la liste qui le contient
+  (`dedupeOfferProducts`). Sans cette règle un article serait remisé deux fois.
+  L'écran admin affiche un avertissement jaune sur les produits en doublon.
+- **Configuration** : global Payload `pack-offer` → tableau `offers`
+  (`src/globals/PackOffer.ts`), piloté par le client dans **`/boutique-admin/offers`**
+  (bouton « + Ajouter une offre », une carte par offre).
+- **Champs hérités** : les anciens champs à plat du global (`enabled`, `titleAr`,
+  `products`…) existent toujours, masqués. `parsePackOffers()` les relit **en secours**
+  tant que le tableau `offers` est vide — c'est ce qui permet de déployer le code AVANT
+  de migrer la base sans rien casser.
 - **Stockage commande** : champs `discount` + `discountLabel` sur Orders.
+  `discountLabel` = titres des offres appliquées, séparés par « + ».
   `total = subtotal − discount + shippingFee`.
+- **Yalidine encaisse le montant remisé** : `orderToYalidineParcel()` envoie
+  `price = subtotal − discount`. Vérifié : panier 22 600 avec deux offres → colis à 16 000 DA.
 - **Attention** : ne mettre dans une offre que des produits **au même prix**. Un article plus
   cher glissé dans la sélection partirait lui aussi à 2 pour le prix du pack.
 - **Attention** : les pages de détail commande (admin + confirmatrice) recalculent la remise
   quand on édite les articles. Toute nouvelle page qui recalcule un total doit faire pareil,
   sinon la remise disparaît silencieusement.
+
+### Migration de la base (OBLIGATOIRE en production)
+`push: true` ne crée aucune table en production. Script versionné :
+**`node scripts/migrate-pack-offers.js`** puis `pm2 reload boutique-she`.
+Il sauvegarde la base, crée `pack_offer_offers` (+ 2 index) et recopie l'ancienne offre
+unique dans la première ligne du tableau. Idempotent, ne supprime rien.
+`pack_offer_rels` n'est pas modifiée : les produits des offres y vivent avec un `path`
+de la forme `offers.0.products` (vérifié contre le code de Payload et en conditions réelles).
 
 ## 🛒 Bouton « اطلبي الآن » (commander maintenant)
 

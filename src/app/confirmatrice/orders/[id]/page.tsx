@@ -4,7 +4,7 @@ import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useConfUser } from '../../ConfirmatriceUserContext'
 import { WILAYAS, COMMUNES } from '@/lib/algeria-geo'
-import { computePackOffer, type PackOfferConfig } from '@/lib/pack-offer'
+import { computePackOffers, parsePackOffers, type PackOfferConfig } from '@/lib/pack-offer'
 
 interface OrderItem {
   productName?: string
@@ -138,7 +138,7 @@ export default function ConfirmatriceOrderDetailPage() {
   // Frais de livraison original de la commande — utilisé tant que wilaya/commune n'ont pas changé
   const [originalShippingFee, setOriginalShippingFee] = useState<number | null>(null)
   // Config de l'offre pack — sert à recalculer la remise si l'admin modifie les articles
-  const [packOffer, setPackOffer] = useState<PackOfferConfig | null>(null)
+  const [packOffers, setPackOffers] = useState<PackOfferConfig[]>([])
   const [locationChanged, setLocationChanged] = useState(false)
 
   // ── Édition infos client ──────────────────────────────────────────────────────
@@ -172,25 +172,14 @@ export default function ConfirmatriceOrderDetailPage() {
 
   useEffect(() => { load() }, [load])
 
-  // Charge la config de l'offre pack (global Payload en lecture publique)
+  // Charge les offres pack (global Payload en lecture publique)
   useEffect(() => {
     ;(async () => {
       try {
         const res = await fetch('/api/globals/pack-offer?depth=0')
         if (!res.ok) return
-        const g = await res.json()
-        setPackOffer({
-          enabled:      g.enabled === true,
-          titleAr:      g.titleAr ?? '',
-          subtitleAr:   g.subtitleAr ?? null,
-          productIds:   (g.products ?? []).map((x: unknown) =>
-            typeof x === 'object' && x !== null ? String((x as { id: string | number }).id) : String(x)
-          ),
-          packQuantity: g.packQuantity ?? 2,
-          packPrice:    g.packPrice ?? 0,
-          repeatable:   g.repeatable !== false,
-        })
-      } catch { /* offre indisponible → aucune remise recalculée */ }
+        setPackOffers(parsePackOffers(await res.json()))
+      } catch { /* offres indisponibles → aucune remise recalculée */ }
     })()
   }, [])
 
@@ -393,13 +382,13 @@ export default function ConfirmatriceOrderDetailPage() {
   // Remise de l'offre pack recalculée sur les articles en cours d'édition :
   // sans ça, modifier une commande ferait disparaître l'offre et gonflerait le total.
   const computedDiscount = (): number => {
-    const result = computePackOffer(
+    const result = computePackOffers(
       editItems.map(item => ({
         productId: item.productId ?? '',
         unitPrice: item.unitPrice,
         quantity: item.quantity,
       })),
-      packOffer,
+      packOffers,
     )
     return Math.min(result.discount, computedSubtotal())
   }

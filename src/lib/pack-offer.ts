@@ -12,6 +12,8 @@
 
 // Configuration de l'offre, telle que le client la règle depuis /boutique-admin
 export interface PackOfferConfig {
+  /** Identifiant de la ligne d'offre (clé React côté admin) — absent sur l'ancienne offre unique */
+  id?: string
   enabled: boolean
   titleAr: string
   subtitleAr?: string | null
@@ -124,4 +126,175 @@ export function computePackOffer(
     eligibleUnits: units.length,
     unitsToNextPack,
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PLUSIEURS OFFRES EN PARALLÈLE
+//
+// POURQUOI : à partir de décembre 2026 la boutique fait tourner deux offres en
+// même temps (ex: « 2 ensembles = 10 000 DA » ET « 2 robes = 6 000 DA »). Chaque
+// offre a sa propre liste de produits, son propre prix et son propre titre.
+//
+// RÈGLE D'ATTRIBUTION : un produit n'appartient qu'à UNE SEULE offre — la
+// première de la liste qui le contient. Sans cette règle, un article présent
+// dans deux offres serait remisé deux fois et le total deviendrait faux.
+// L'écran /boutique-admin/offers prévient le client quand un produit est en
+// double, pour qu'il sache quelle offre va réellement s'appliquer.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Résultat d'une offre donnée sur le panier, avec l'offre qui l'a produit */
+export interface AppliedPackOffer extends PackResult {
+  offer: PackOfferConfig
+}
+
+export interface PackOffersResult {
+  /** Remise totale, toutes offres confondues */
+  discount: number
+  /** Une entrée par offre ayant au moins un article éligible dans le panier */
+  applied: AppliedPackOffer[]
+}
+
+export const EMPTY_PACK_OFFERS_RESULT: PackOffersResult = { discount: 0, applied: [] }
+
+/** Ne garde que les offres complètement renseignées et activées */
+export function activePackOffers(
+  offers: PackOfferConfig[] | null | undefined,
+): PackOfferConfig[] {
+  return (offers ?? []).filter(isPackOfferActive)
+}
+
+/**
+ * Découpe les offres pour qu'aucun produit n'apparaisse dans deux d'entre elles.
+ * La première offre de la liste garde le produit ; les suivantes le perdent.
+ */
+function dedupeOfferProducts(offers: PackOfferConfig[]): PackOfferConfig[] {
+  const claimed = new Set<string>()
+  const result: PackOfferConfig[] = []
+
+  for (const offer of offers) {
+    const own = offer.productIds.filter((id) => !claimed.has(id))
+    own.forEach((id) => claimed.add(id))
+    // Une offre dont tous les produits sont déjà pris par une offre précédente
+    // ne sert plus à rien : on la retire au lieu de la laisser remiser du vide.
+    if (own.length > 0) result.push({ ...offer, productIds: own })
+  }
+
+  return result
+}
+
+/** L'offre qui s'applique à ce produit (la première qui le contient), ou null */
+export function findPackOfferForProduct(
+  productId: string | number,
+  offers: PackOfferConfig[] | null | undefined,
+): PackOfferConfig | null {
+  const id = String(productId)
+  return dedupeOfferProducts(activePackOffers(offers)).find((o) => o.productIds.includes(id)) ?? null
+}
+
+/**
+ * Calcule la remise totale apportée par TOUTES les offres actives sur un panier.
+ * Chaque offre est calculée indépendamment, sur ses seuls produits, avec la même
+ * fonction computePackOffer() que lorsqu'il n'y avait qu'une offre.
+ */
+export function computePackOffers(
+  lines: PackLine[],
+  offers: PackOfferConfig[] | null | undefined,
+): PackOffersResult {
+  const scoped = dedupeOfferProducts(activePackOffers(offers))
+  if (scoped.length === 0) return EMPTY_PACK_OFFERS_RESULT
+
+  const applied: AppliedPackOffer[] = []
+  let discount = 0
+
+  for (const offer of scoped) {
+    const result = computePackOffer(lines, offer)
+    discount += result.discount
+    // On n'affiche une offre dans le panier que si elle concerne vraiment
+    // un article présent — sinon la cliente verrait des offres hors sujet.
+    if (result.eligibleUnits > 0) applied.push({ ...result, offer })
+  }
+
+  return { discount, applied }
+}
+
+/** Libellé stocké sur la commande : titres des offres qui ont réellement remisé */
+export function packOffersLabel(result: PackOffersResult): string {
+  return result.applied
+    .filter((a) => a.discount > 0)
+    .map((a) => a.offer.titleAr)
+    .filter(Boolean)
+    .join(' + ')
+}
+
+/**
+ * Lit le global Payload `pack-offer` et renvoie la liste des offres.
+ *
+ * Compatibilité : tant que la migration n'a pas été lancée en production, le
+ * tableau `offers` n'existe pas et l'offre vit encore dans les champs à plat
+ * du global. On retombe alors sur cette ancienne offre — le site continue de
+ * tourner normalement entre le déploiement du code et la migration de la base.
+ */
+export function parsePackOffers(raw: unknown): PackOfferConfig[] {
+  if (!raw || typeof raw !== 'object') return []
+
+  const g = raw as {
+    enabled?: boolean
+    titleAr?: string
+    subtitleAr?: string | null
+    products?: unknown[] | null
+    packQuantity?: number
+    packPrice?: number
+    repeatable?: boolean
+    offers?: unknown[] | null
+  }
+
+  // Le champ relationship renvoie soit des IDs bruts (depth 0) soit des objets produit
+  const toIds = (list: unknown[] | null | undefined): string[] =>
+    (list ?? []).map((p) =>
+      typeof p === 'object' && p !== null ? String((p as { id: string | number }).id) : String(p),
+    )
+
+  const fromRow = (row: unknown, index: number): PackOfferConfig => {
+    const o = (row ?? {}) as {
+      id?: string | number
+      enabled?: boolean
+      titleAr?: string
+      subtitleAr?: string | null
+      products?: unknown[] | null
+      packQuantity?: number
+      packPrice?: number
+      repeatable?: boolean
+    }
+    return {
+      id: String(o.id ?? index),
+      enabled: o.enabled === true,
+      titleAr: o.titleAr ?? '',
+      subtitleAr: o.subtitleAr ?? null,
+      productIds: toIds(o.products),
+      packQuantity: o.packQuantity ?? 2,
+      packPrice: o.packPrice ?? 0,
+      repeatable: o.repeatable !== false,
+    }
+  }
+
+  if (Array.isArray(g.offers) && g.offers.length > 0) {
+    return g.offers.map(fromRow)
+  }
+
+  // ── Ancienne offre unique (avant migration) ───────────────────────────────
+  const legacyIds = toIds(g.products)
+  if (legacyIds.length === 0 && !g.titleAr) return []
+
+  return [
+    {
+      id: 'legacy',
+      enabled: g.enabled === true,
+      titleAr: g.titleAr ?? '',
+      subtitleAr: g.subtitleAr ?? null,
+      productIds: legacyIds,
+      packQuantity: g.packQuantity ?? 2,
+      packPrice: g.packPrice ?? 0,
+      repeatable: g.repeatable !== false,
+    },
+  ]
 }

@@ -2,6 +2,91 @@
 
 ---
 
+## [2026-12-10] — Offres pack multiples (2 ensembles = 10 000 ET 2 robes = 6 000)
+
+### Demande client
+Lancer une offre « 2 robes = 6 000 DA » sur 5 robes, **sans arrêter** l'offre
+« 2 ensembles = 10 000 DA » déjà active depuis novembre. Et vérifier que la commande
+part bien chez Yalidine avec le montant remisé.
+
+### Vérifications faites avant de coder
+- **Les 5 robes sont déjà en ligne** (captures du client = captures du site lui-même) :
+  Robe Amara AMF26103 (5 500) · Robe Céleste R909# (4 800) · Robe à rayures Midi R907# (5 500)
+  · Robe colle ecoliere N293 (5 500) · Robe coupe blazer SR69# (4 800).
+  Aucune n'était dans l'offre pack (vérifié page par page : pas de badge).
+- **L'offre de novembre est bien active en production** : global lu en ligne →
+  `2 = 10 000 DA`, 15 produits, modifiée le 2026-12-04.
+- **Blocage trouvé** : le global ne gérait qu'UNE offre. Baisser le prix à 6 000 aurait
+  fait passer les 15 ensembles à 2 pour 6 000 (~4 000 DA perdus par commande).
+  → d'où le passage au multi-offres.
+
+### Architecture (multi-offres)
+Le global `pack-offer` contient désormais un **tableau `offers`**. Chaque offre a sa liste
+de produits, sa quantité, son prix, ses textes et son interrupteur.
+`computePackOffers()` calcule toutes les offres d'un coup ; **un produit n'est remisé que
+par la première offre qui le contient** (`dedupeOfferProducts`) — sinon double remise.
+
+Les anciens champs à plat du global sont conservés (masqués) et relus **en secours** par
+`parsePackOffers()` tant que le tableau est vide : le code peut donc être déployé AVANT la
+migration de la base sans que le site perde son offre en cours.
+
+### Fichiers créés
+- `scripts/migrate-pack-offers.js` — migration production (sauvegarde + `CREATE TABLE
+  pack_offer_offers` + reprise de l'ancienne offre). Idempotent, ne supprime rien.
+- `src/app/boutique-admin/offers/OfferEditor.tsx` — carte d'édition d'une offre
+- `src/app/boutique-admin/offers/ui.tsx` — types + composants de présentation partagés
+
+### Fichiers modifiés
+- `src/lib/pack-offer.ts` — `computePackOffers`, `findPackOfferForProduct`,
+  `packOffersLabel`, `parsePackOffers`, `dedupeOfferProducts`
+- `src/globals/PackOffer.ts` — tableau `offers` + anciens champs masqués
+- `src/lib/payload-client.ts` — `getPackOffer()` → `getPackOffers()`
+- `src/app/(frontend)/layout.tsx` — fournit la liste des offres au provider
+- `src/components/offers/PackOfferProvider.tsx` / `PackOfferBadge.tsx` / `PackOfferSummary.tsx`
+  — contexte en tableau, badge de l'offre qui s'applique vraiment, une ligne de remise par offre
+- `src/hooks/useCartTotals.ts` — totaux via `computePackOffers`
+- `src/app/actions/createOrder.ts` — remise totale + libellé multi-offres côté serveur
+- `src/app/api/boutique-admin/offers/route.ts` — POST d'un tableau d'offres
+- `src/app/boutique-admin/offers/page.tsx` — liste d'offres, ajout/suppression, doublons
+- `src/app/boutique-admin/orders/[id]/page.tsx` + `src/app/confirmatrice/orders/[id]/page.tsx`
+  — recalcul de la remise à l'édition, sur toutes les offres
+
+### Vérifications
+- `tsc --noEmit` : **0 erreur** · `npm run build` : **OK, 40/40 pages**
+- **20 tests de calcul passent** : 2 robes 5 500 → 5 000 de remise · 2 robes 4 800 → 3 600 ·
+  panier mixte 2 ensembles + 2 robes → **6 600** (1 600 + 5 000) · cadeau 0 DA exclu ·
+  produit en doublon remisé une seule fois · garde-fou prix pack trop élevé · ancien format relu.
+- **Yalidine** : panier 22 600 avec les deux offres → `orderToYalidineParcel()` envoie
+  **16 000 DA** (`price` ET `declared_value`), pas 22 600. C'est bien le prix remisé qui est encaissé.
+- **Migration testée sur une COPIE de la base** (jamais sur la vraie) : table créée, ancienne
+  offre + ses 3 produits recopiés, puis **relus correctement par Payload en mode production**.
+- **Écriture testée de bout en bout** sur une base neuve : login admin → POST
+  `/api/boutique-admin/offers` avec 2 offres → 200 → relecture OK, et en base les relations
+  s'écrivent bien en `offers.0.products` / `offers.1.products` (même chemin que la migration).
+
+### Pièges rencontrés (environnement local)
+- `sharp` n'avait pas son binaire Windows → serveur local KO. Réglé avec
+  `npm install --include=optional --os=win32 --cpu=x64 --no-save sharp@0.33.5`
+  (package.json et package-lock.json NON modifiés — la prod reste sur 0.33.5 figé).
+- `push: true` en dev pose une **question interactive** (« créer ou renommer la table ? ») que
+  ne peut pas recevoir un serveur lancé en arrière-plan → requêtes bloquées 90 s.
+  Contournement : générer le schéma dans une base vide jetable, où rien n'est ambigu.
+- Les scripts `node --import tsx/esm scripts/*.ts` **ne fonctionnent plus** (ERR_REQUIRE_CYCLE_MODULE,
+  pas de `"type": "module"` dans package.json). Problème préexistant, non corrigé ici.
+- La base locale est un snapshot de juin : la colonne `users.active` y manque → impossible de
+  se connecter dessus. Sans rapport avec les offres, mais ça bloque tout test d'auth en local.
+
+### À faire ensuite (production)
+1. Déployer : `git pull` → `npm install` → `npm run build`.
+2. **Lancer la migration** : `node scripts/migrate-pack-offers.js` → `pm2 reload boutique-she`.
+   Tant qu'elle n'est pas lancée, le site tourne avec l'ancienne offre seule (mode secours).
+3. Dans `/boutique-admin/offers` : vérifier que l'offre ensembles est bien là, puis
+   « + Ajouter une offre » → les 5 robes, 2 articles = 6 000 DA, titre `قطعتان بـ 6.000 دج`, activer.
+4. Tester un vrai parcours : 2 robes → panier → checkout → commande → vérifier le total,
+   puis envoyer la commande à Yalidine et contrôler le montant COD du colis.
+
+---
+
 ## [2026-11-05] — Offre pack « 2 articles = 10 000 DA » + bouton « commander maintenant »
 
 ### Demande client

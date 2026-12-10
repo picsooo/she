@@ -4,8 +4,8 @@ import { getPayload } from 'payload'
 import configPromise from '@payload-config'
 import { createOrderSchema } from '@/lib/checkout-schema'
 import { generateOrderNumber, getEffectivePrice } from '@/lib/utils'
-import { getProductById, getNextOrderSequence, getPackOffer } from '@/lib/payload-client'
-import { computePackOffer } from '@/lib/pack-offer'
+import { getProductById, getNextOrderSequence, getPackOffers } from '@/lib/payload-client'
+import { computePackOffers, packOffersLabel } from '@/lib/pack-offer'
 import { sendOrderEmails } from '@/lib/email'
 import { cookies, headers } from 'next/headers'
 import { randomUUID } from 'crypto'
@@ -299,21 +299,24 @@ export async function createOrder(rawData: unknown): Promise<CreateOrderResult> 
       })
     }
 
-    // Offre pack (ex: 2 ensembles = 10 000 DA) : recalculée ICI, côté serveur,
-    // à partir des prix lus en base et de la config du global. Le navigateur
-    // n'envoie aucun montant — il ne peut donc pas fabriquer une fausse remise.
-    const packOffer = await getPackOffer().catch(() => null)
-    const packResult = computePackOffer(
+    // Offres pack (ex: 2 ensembles = 10 000 DA ET 2 robes = 6 000 DA) :
+    // recalculées ICI, côté serveur, à partir des prix lus en base et de la
+    // config du global. Le navigateur n'envoie aucun montant — il ne peut donc
+    // pas fabriquer une fausse remise. C'est ce montant qui part chez Yalidine.
+    const packOffers = await getPackOffers().catch(() => [])
+    const packResult = computePackOffers(
       resolvedItems.map((item) => ({
         productId: item.product,
         unitPrice: item.unitPrice,
         quantity: item.quantity,
       })),
-      packOffer,
+      packOffers,
     )
     // Garde-fou : la remise ne peut jamais dépasser le sous-total
     const discount = Math.min(packResult.discount, subtotal)
-    const discountLabel = discount > 0 ? (packOffer?.titleAr ?? '') : ''
+    // Plusieurs offres peuvent s'appliquer sur une même commande : le libellé
+    // reprend le titre de chacune, séparé par « + »
+    const discountLabel = discount > 0 ? packOffersLabel(packResult) : ''
 
     // Frais de livraison : TOUJOURS recalculer côté serveur via Yalidine
     // Ne jamais faire confiance au shippingFee du client (peut être le fallback 400 DA)

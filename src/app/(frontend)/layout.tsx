@@ -6,7 +6,7 @@ import { CartDrawer } from '@/components/cart/CartDrawer'
 import { PixelScripts } from '@/components/analytics/PixelScripts'
 import { PixelPageView } from '@/components/analytics/PixelPageView'
 import { TrafficSourceCapture } from '@/components/analytics/TrafficSourceCapture'
-import { getMarketingSettings, getChapeauGift, getPackOffer } from '@/lib/payload-client'
+import { getMarketingSettings, getChapeauGift, getPackOffers } from '@/lib/payload-client'
 import { FreeGiftInit } from '@/components/FreeGiftInit'
 import { PackOfferProvider } from '@/components/offers/PackOfferProvider'
 
@@ -33,11 +33,11 @@ export const viewport: Viewport = {
 
 // Layout principal — tout le frontend est en arabe, RTL
 export default async function FrontendLayout({ children }: { children: React.ReactNode }) {
-  // Lire les IDs pixels, le produit chapeau (cadeau burkini) et l'offre pack en parallèle
-  const [marketing, chapeau, packOffer] = await Promise.all([
+  // Lire les IDs pixels, le produit chapeau (cadeau burkini) et les offres pack en parallèle
+  const [marketing, chapeau, packOffers] = await Promise.all([
     getMarketingSettings().catch(() => null),
     getChapeauGift().catch(() => null),
-    getPackOffer().catch(() => null),
+    getPackOffers().catch(() => []),
   ])
 
   // Fallback sur les variables d'environnement si non configuré dans l'admin
@@ -45,7 +45,7 @@ export default async function FrontendLayout({ children }: { children: React.Rea
   const tiktokPixelId  = marketing?.tiktokPixelId  || process.env.NEXT_PUBLIC_TIKTOK_PIXEL_ID  || null
 
   return (
-    <PackOfferProvider offer={packOffer}>
+    <PackOfferProvider offers={packOffers}>
     <div className="min-h-screen bg-white antialiased flex flex-col">
       <Header />
       <main className="flex-1">{children}</main>
